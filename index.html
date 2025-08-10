@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Trading Simulator USD ke Rupiah</title>
+<style>
+  body {
+    background: #0b1020;
+    color: #e6eef8;
+    font-family: Arial, sans-serif;
+    max-width: 720px;
+    margin: 20px auto;
+    padding: 0 20px 40px;
+    border-radius: 12px;
+  }
+  header {
+    text-align: center;
+    font-size: 28px;
+    font-weight: 700;
+    margin-bottom: 20px;
+  }
+  nav {
+    display: flex;
+    background: #1f2a47;
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: 20px;
+  }
+  nav button {
+    flex: 1;
+    padding: 14px 0;
+    background: #1f2a47;
+    border: none;
+    color: #aab8d1;
+    font-weight: 600;
+    font-size: 18px;
+    cursor: pointer;
+    transition: background-color 0.3s;
+  }
+  nav button.active {
+    background: #4caf50;
+    color: #022;
+  }
+  nav button:hover:not(.active) {
+    background: #293959;
+  }
+  #balance, #balanceUSD {
+    font-size: 20px;
+    margin-bottom: 15px;
+    text-align: center;
+  }
+  select#assetSelect {
+    display: block;
+    margin: 0 auto 20px auto;
+    padding: 8px 14px;
+    font-size: 16px;
+    border-radius: 8px;
+    border: none;
+  }
+  /* Market tab (trading) */
+  #market {
+    display: none;
+  }
+  .btn-group {
+    display: flex;
+    gap: 15px;
+    margin-bottom: 20px;
+  }
+  input[type="number"] {
+    width: 100%;
+    padding: 12px 15px;
+    border-radius: 10px;
+    border: none;
+    font-size: 18px;
+    background: #12182c;
+    color: #ddd;
+    margin-bottom: 12px;
+  }
+  button.buy {
+    flex: 1;
+    background-color: #4caf50;
+    color: white;
+    border-radius: 12px;
+    border: none;
+    font-weight: 700;
+    font-size: 18px;
+    cursor: pointer;
+    padding: 15px 0;
+    transition: background-color 0.3s;
+  }
+  button.buy:hover {
+    background-color: #45a045;
+  }
+  button.sell {
+    flex: 1;
+    background-color: #f44336;
+    color: white;
+    border-radius: 12px;
+    border: none;
+    font-weight: 700;
+    font-size: 18px;
+    cursor: pointer;
+    padding: 15px 0;
+    transition: background-color 0.3s;
+  }
+  button.sell:hover {
+    background-color: #d7372e;
+  }
+  button.close {
+    display: block;
+    margin: 0 auto 20px auto;
+    background-color: #2196f3;
+    color: white;
+    border: none;
+    font-weight: 700;
+    font-size: 18px;
+    padding: 12px 30px;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: background-color 0.3s;
+  }
+  button.close:disabled {
+    background-color: #446688;
+    cursor: default;
+  }
+  #position {
+    text-align: center;
+    font-size: 18px;
+    margin-bottom: 20px;
+  }
+  #history {
+    background: #1b2233;
+    padding: 12px 15px;
+    border-radius: 12px;
+    max-height: 240px;
+    overflow-y: auto;
+    font-size: 14px;
+  }
+  #history div {
+    border-bottom: 1px solid #334466;
+    padding: 7px 0;
+  }
+  /* Trade tab (chart) */
+  #trade {
+    display: none;
+  }
+  canvas {
+    background: #12182c;
+    border-radius: 12px;
+    width: 100% !important;
+    height: 340px !important;
+  }
+  .message {
+    text-align: center;
+    margin-top: 8px;
+    font-weight: 600;
+    min-height: 24px;
+  }
+</style>
+</head>
+<body>
+
+<header>Trading Simulator USD ke Rupiah</header>
+
+<nav>
+  <button id="btnMarket" class="active">Market (Trading)</button>
+  <button id="btnTrade">Trade (Chart)</button>
+</nav>
+
+<div id="balanceUSD">Saldo USD: $1000.00</div>
+<div id="balance">Saldo Rp: Rp15,000,000</div>
+
+<select id="assetSelect" title="Pilih Aset">
+  <option value="BTC">Bitcoin (BTC)</option>
+  <option value="ETH">Ethereum (ETH)</option>
+  <option value="LTC">Litecoin (LTC)</option>
+</select>
+
+<!-- Market Tab -->
+<div id="market">
+  <input type="number" id="inputSize" min="0.001" step="0.001" value="0.001" placeholder="Jumlah (BTC)" />
+  <div class="btn-group">
+    <button class="buy">Buy (Long)</button>
+    <button class="sell">Sell (Short)</button>
+  </div>
+  <button class="close" disabled>Close Position</button>
+  <div id="position">Position: None</div>
+  <div id="history"></div>
+  <div class="message"></div>
+</div>
+
+<!-- Trade Tab -->
+<div id="trade">
+  <canvas id="priceChart"></canvas>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+  // Kurs tetap USD ke IDR
+  const USD_TO_IDR = 15000;
+
+  // State & data
+  const assets = {
+    BTC: { price: 30000, history: [] },
+    ETH: { price: 2000, history: [] },
+    LTC: { price: 150, history: [] }
+  };
+  let balanceUSD = 1000;
+  let position = null;
+
+  // DOM elements
+  const balanceUSDEl = document.getElementById('balanceUSD');
+  const balanceIDREl = document.getElementById('balance');
+  const assetSelect = document.getElementById('assetSelect');
+  const inputSize = document.getElementById('inputSize');
+  const buyBtn = document.querySelector('button.buy');
+  const sellBtn = document.querySelector('button.sell');
+  const closeBtn = document.querySelector('button.close');
+  const positionEl = document.getElementById('position');
+  const historyEl = document.getElementById('history');
+  const messageEl = document.querySelector('.message');
+  const btnMarket = document.getElementById('btnMarket');
+  const btnTrade = document.getElementById('btnTrade');
+  const marketDiv = document.getElementById('market');
+  const tradeDiv = document.getElementById('trade');
+
+  // Format currency Rupiah
+  function formatRp(num) {
+    return 'Rp' + Math.round(num).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+
+  // Format currency USD
+  function formatUSD(num) {
+    return '$' + num.toFixed(2);
+  }
+
+  // Chart setup
+  const ctx = document.getElementById('priceChart').getContext('2d');
+  let chart;
+
+  function initChart(asset) {
+    if(chart) chart.destroy();
+    const now = new Date();
+    const labels = [];
+    const data = [];
+    for(let i=59; i>=0; i--) {
+      const time = new Date(now - i*1500);
+      labels.push(time.toLocaleTimeString());
+      data.push(assets[asset].price);
+    }
+    assets[asset].history = data.slice();
+
+    chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [{
+          label: asset + ' Price ($)',
+          data,
+          borderColor: '#4caf50',
+          backgroundColor: 'rgba(76,175,80,0.2)',
+          tension: 0.3,
+          fill: true,
+          pointRadius: 0,
+          borderWidth: 2
+        }]
+      },
+      options: {
+        animation: false,
+        responsive: true,
+        scales: {
+          x: { display: false },
+          y: {
+            beginAtZero: false,
+            ticks: { color: '#ddd' }
+          }
+        },
+        plugins: {
+          legend: {
+            labels: { color: '#ddd' }
+          }
+        }
+      }
+    });
+  }
+
+  function updatePrice() {
+    // Update prices with random ±2%
+    for(const key in assets) {
+      const changePercent = (Math.random() - 0.5) * 0.04;
+      assets[key].price = Math.max(1, assets[key].price * (1 + changePercent));
+      // Update history
+      assets[key].history.push(assets[key].price);
+      if(assets[key].history.length > 60) assets[key].history.shift();
+    }
+    updateUI();
+  }
+
+  function updateUI() {
+    const asset = assetSelect.value;
+    balanceUSDEl.textContent = `Saldo USD: ${formatUSD(balanceUSD)}`;
+    balanceIDREl.textContent = `Saldo Rp: ${formatRp(balanceUSD * USD_TO_IDR)}`;
+
+    // Update chart data if on Trade tab and chart exists
+    if(chart && tradeDiv.style.display !== 'none' && asset === chart.data.datasets[0].label.split(' ')[0]) {
+      chart.data.labels.push(new Date().toLocaleTimeString());
+      chart.data.labels.shift();
+      chart.data.datasets[0].data.push(assets[asset].price);
+      chart.data.datasets[0].data.shift();
+      chart.update('none');
+    }
+
+    // Position display
+    if(position) {
+      if(position.asset === asset) {
+        let profit = 0;
+        if(position.side === 'long') {
+          profit = (assets[asset].price - position.entryPrice) * position.size;
+        } else {
+          profit = (position.entryPrice - assets[asset].price) * position.size;
+        }
+        positionEl.textContent = `Position: ${position.side.toUpperCase()} ${position.asset} @ $${position.entryPrice.toFixed(2)} | Size: ${position.size} | Unrealized P/L: ${formatRp(profit * USD_TO_IDR)}`;
+      } else {
+        positionEl.textContent = `Position: ${position.side.toUpperCase()} ${position.asset} (Pilih aset ini untuk lihat posisi)`;
+      }
+    } else {
+      positionEl.textContent = 'Position: None';
+    }
+    messageEl.textContent = '';
+  }
+
+  function addHistory(text) {
+    const div = document.createElement('div');
+    div.textContent = `${new Date().toLocaleTimeString()} - ${text}`;
+    historyEl.prepend(div);
+  }
+
+  // Event listeners
+  assetSelect.addEventListener('change', () => {
+    initChart(assetSelect.value);
+    updateUI();
+  });
+
+  buyBtn.addEventListener('click', () => {
+    const size = parseFloat(inputSize.value);
+    if(!size || size <= 0) {
+      messageEl.textContent = 'Masukkan jumlah valid!';
+      return;
+    }
+    const asset = assetSelect.value;
+    const price = assets[asset].price;
+    const cost = price * size;
+    if(position) {
+      messageEl.textContent = 'Tutup posisi dulu sebelum membuka posisi baru!';
+      return;
+    }
+    if(balanceUSD < cost) {
+      messageEl.textContent = 'Saldo USD tidak cukup untuk Buy posisi ini!';
+      return;
+    }
+    position = { asset, side: 'long', entryPrice: price, size };
+    balanceUSD -= cost;
+    addHistory(`BUY ${size} ${asset} @ $${price.toFixed(2)}`);
+    closeBtn.disabled = false;
+    updateUI();
+  });
+
+  sellBtn.addEventListener('click', () => {
+    const size = parseFloat(inputSize.value);
+    if(!size || size <= 0) {
+      messageEl.textContent = 'Masukkan jumlah valid!';
+      return;
+    }
+    const asset = assetSelect.value;
+    const price = assets[asset].price;
+    const margin = price * size * 0.5;
+    if(position) {
+      messageEl.textContent = 'Tutup posisi dulu sebelum membuka posisi baru!';
+      return;
+    }
+    if(balanceUSD < margin) {
+      messageEl.textContent = 'Saldo USD tidak cukup untuk membuka posisi short!';
+      return;
+    }
+    position = { asset, side: 'short', entryPrice: price, size };
+    balanceUSD -= margin;
+    addHistory(`SELL ${size} ${asset} @ $${price.toFixed(2)}`);
+    closeBtn.disabled = false;
+    updateUI();
+  });
+
+  closeBtn.addEventListener('click', () => {
+    if(!position) return;
+    const asset = position.asset;
+    const price = assets[asset].price;
+    let profit = 0;
+    if(position.side === 'long') {
+      profit = (price - position.entryPrice) * position.size;
+      balanceUSD += price * position.size;
+    } else {
+      profit = (position.entryPrice - price) * position.size;
+      balanceUSD += position.entryPrice * position.size * 0.5;
+    }
+    balanceUSD += profit;
+    addHistory(`CLOSE ${position.side.toUpperCase()} ${asset} @ $${price.toFixed(2)} | P/L: ${formatRp(profit * USD_TO_IDR)}`);
+    position = null;
+    closeBtn.disabled = true;
+    updateUI();
+  });
+
+  btnMarket.addEventListener('click', () => {
+    btnMarket.classList.add('active');
+    btnTrade.classList.remove('active');
+    marketDiv.style.display = 'block';
+    tradeDiv.style.display = 'none';
+    updateUI();
+  });
+
+  btnTrade.addEventListener('click', () => {
+    btnTrade.classList.add('active');
+    btnMarket.classList.remove('active');
+    tradeDiv.style.display = 'block';
+    marketDiv.style.display = 'none';
+    updateUI();
+  });
+
+  // Init
+  initChart(assetSelect.value);
+  btnMarket.click();
+  updatePrice();
+  setInterval(updatePrice, 1500);
+</script>
+
+</body>
+</html>
